@@ -32,6 +32,22 @@ jobs:
           cp -r /tmp/musicdl_pkg/musicdl app/src/main/python/musicdl
           ls -la app/src/main/python/musicdl
 
+      - name: Verify MusicDL engine import before building APK
+        run: |
+          python3 -m venv /tmp/verify_venv
+          /tmp/verify_venv/bin/pip install --quiet \
+            requests beautifulsoup4 pycryptodome click json-repair prettytable tabulate \
+            mutagen typing-extensions pathvalidate tqdm rich fake-useragent colorama \
+            wcwidth aigpy pyaes platformdirs prompt-toolkit tinytag bleach emoji m3u8 \
+            filetype puremagic ytmusicapi
+          PYTHONPATH="app/src/main/python" /tmp/verify_venv/bin/python - << 'EOF'
+          import server
+          info = server._init_musicdl_info()
+          print("Verify result:", info)
+          assert info["available"], f"MusicDL引擎加载失败: {info['error']}"
+          print(f"SUCCESS: MusicDL engine loaded {len(info['clients'])} clients cleanly!")
+          EOF
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -43,11 +59,11 @@ jobs:
       - name: Rename APK for easy download
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/ZiyouMusic-v5.2-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/ZiyouMusic-v5.2.2-arm64.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZiyouMusic-Android-APK
-          path: output/ZiyouMusic-v5.2-arm64.apk
+          path: output/ZiyouMusic-v5.2.2-arm64.apk
           retention-days: 30
