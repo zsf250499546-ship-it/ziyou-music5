@@ -114,6 +114,17 @@
     gap: 4px;
     transition: transform 0.12s;
   }
+  
+  .hdr-pill.orig-on {
+    background: var(--brand-soft);
+    color: var(--brand-deep);
+    border-color: rgba(31, 214, 155, 0.42);
+  }
+  body.dark .hdr-pill.orig-on { color: var(--brand); }
+  .badge-orig { background: rgba(16, 185, 129, 0.14); color: #059669; border: 1px solid rgba(16, 185, 129, 0.35); }
+  body.dark .badge-orig { color: #34D399; }
+  .badge-cover { background: rgba(244, 63, 94, 0.12); color: #E11D48; }
+
   .hdr-pill.active-fx {
     background: var(--purple-soft);
     color: var(--purple);
@@ -1278,6 +1289,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="hdr-pill orig-on" id="hdrOrigPill" onclick="toggleOnlyOriginal()">原唱优先</button>
         <button class="hdr-pill" id="hdrQualityPill" onclick="openQualitySheet('online')">HQ</button>
         <button class="hdr-pill" id="hdrFxPill" onclick="openFxSheet()">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
@@ -1479,7 +1491,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-title">恢复默认音源组合</div>
-            <div class="setting-desc">全网免VIP + 网易云 + QQ + 酷我 + 酷狗 + 曲库聚合</div>
+            <div class="setting-desc">全网免VIP + 原唱解锁 + 咪咕原唱 + QQ + VIP聚合 + 网易云</div>
           </div>
           <button class="pill-btn" onclick="selectDefaultSources()">恢复默认</button>
         </div>
@@ -1778,8 +1790,9 @@ const URL_TTL_MS = 15 * 60 * 1000;
 
 const state = {
   sources: [],
-  selectedSources: JSON.parse(localStorage.getItem('zm_sources_v5') || 'null'),
+  selectedSources: JSON.parse(localStorage.getItem('zm_sources_v52') || 'null'),
   onlineQuality: localStorage.getItem('zm_online_q') || 'hq',
+  onlyOriginal: localStorage.getItem('zm_only_orig') !== '0',
   downloadQuality: localStorage.getItem('zm_download_q') || 'sq',
   qualitySheetMode: 'online',
   fxId: localStorage.getItem('zm_fx_id') || 'off',
@@ -2167,7 +2180,26 @@ function toggleTheme() {
 }
 
 // ==================== QUALITY & SOUND FX UI ====================
+function toggleOnlyOriginal() {
+  state.onlyOriginal = !state.onlyOriginal;
+  localStorage.setItem('zm_only_orig', state.onlyOriginal ? '1' : '0');
+  updateOrigPillUI();
+  toast(state.onlyOriginal ? '已开启「只看原唱」，自动过滤翻唱/DJ/网红版' : '已关闭原唱过滤，将显示全部翻唱与衍生版本');
+  const kw = document.getElementById('searchInput').value.trim();
+  if (kw && document.getElementById('page-search').classList.contains('active')) {
+    doSearch();
+  }
+}
+
+function updateOrigPillUI() {
+  const el = document.getElementById('hdrOrigPill');
+  if (!el) return;
+  el.textContent = state.onlyOriginal ? '只看原唱' : '含翻唱';
+  el.classList.toggle('orig-on', state.onlyOriginal);
+}
+
 function updateQualityAndFxLabels() {
+  updateOrigPillUI();
   const oq = QUALITY_META[state.onlineQuality] || QUALITY_META.hq;
   const dq = QUALITY_META[state.downloadQuality] || QUALITY_META.sq;
   document.getElementById('hdrQualityPill').textContent = oq.badge;
@@ -2488,13 +2520,13 @@ function toggleSource(id) {
   } else {
     state.selectedSources.push(id);
   }
-  localStorage.setItem('zm_sources_v5', JSON.stringify(state.selectedSources));
+  localStorage.setItem('zm_sources_v52', JSON.stringify(state.selectedSources));
   renderSourceChips();
 }
 
 function selectDefaultSources() {
   state.selectedSources = state.sources.filter(s => s.default).map(s => s.id);
-  localStorage.setItem('zm_sources_v5', JSON.stringify(state.selectedSources));
+  localStorage.setItem('zm_sources_v52', JSON.stringify(state.selectedSources));
   renderSourceChips();
   toast('已恢复默认推荐音源组合');
 }
@@ -2621,7 +2653,7 @@ async function doSearch() {
     `<div class="status-box"><div class="spinner"></div>正在按「${QUALITY_META[state.onlineQuality].label}」聚合搜索「${escapeHtml(kw)}」...</div>`;
 
   try {
-    const url = `/api/search?q=${encodeURIComponent(kw)}&sources=${encodeURIComponent(state.selectedSources.join(','))}&quality=${encodeURIComponent(state.onlineQuality)}`;
+    const url = `/api/search?q=${encodeURIComponent(kw)}&sources=${encodeURIComponent(state.selectedSources.join(','))}&quality=${encodeURIComponent(state.onlineQuality)}&only_original=${state.onlyOriginal ? '1' : '0'}`;
     const res = await fetch(url);
     const data = await res.json();
     state.searchResults = data.songs || [];
@@ -2728,7 +2760,8 @@ function renderSongList(containerId, list, listType) {
     const coverHtml = song.cover_url
       ? `<img src="${escapeAttr(song.cover_url)}" onerror="this.style.display='none'">`
       : `<svg width="20" height="20" viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>`;
-    const reasonTag = song.rec_reason ? `<span class="badge badge-rec">${escapeHtml(song.rec_reason)}</span>` : '';
+    const origTag = song.is_cover ? `<span class="badge badge-cover">翻唱</span>` : (song.is_original ? `<span class="badge badge-orig">原唱</span>` : '');
+    const reasonTag = song.rec_reason ? `<span class="badge badge-rec">${escapeHtml(song.rec_reason)}</span>` : origTag;
     const dislikeBtn = listType === 'rec'
       ? `<button class="icon-btn" title="不喜欢 / 减少同类" onclick="event.stopPropagation(); dislikeByList('${listType}', ${i})">${ICONS.dislike}</button>`
       : '';
@@ -2787,13 +2820,44 @@ function playFromList(type, index) {
 function syncNativePlaybackState(playing) {
   const cur = state.queue[state.currentIndex];
   const title = cur ? cur.name : '自由音乐';
-  const artist = cur ? `${cur.artist} · ${cur.source_label || ''}` : '本地音源引擎运行中';
-  if (window.AndroidBridge && window.AndroidBridge.setPlaybackState) {
+  const artist = cur ? `${cur.artist}${cur.source_label ? ' · ' + cur.source_label : ''}` : '本地音源引擎运行中';
+  const album = cur ? (cur.album || cur.source_label || '自由音乐') : '自由音乐';
+  const coverUrl = cur ? (cur.cover_url || '') : '';
+  const posMs = isFinite(audio.currentTime) ? Math.max(0, Math.floor(audio.currentTime * 1000)) : 0;
+  const durMs = isFinite(audio.duration) && audio.duration > 0 ? Math.floor(audio.duration * 1000) : 0;
+
+  if (window.AndroidBridge && window.AndroidBridge.updateMediaSession) {
+    window.AndroidBridge.updateMediaSession(title, artist, album, coverUrl, Boolean(playing), posMs, durMs);
+  } else if (window.AndroidBridge && window.AndroidBridge.setPlaybackState) {
     window.AndroidBridge.setPlaybackState(title, artist, Boolean(playing));
   } else if (playing && window.AndroidBridge && window.AndroidBridge.updateNotification) {
     window.AndroidBridge.updateNotification(title, artist);
   }
 }
+
+// Native Pull-Down Media Control Panel & Lock-Screen callbacks
+window.__mediaControl = function(cmd) {
+  resumeDspIfNeeded();
+  if (cmd === 'toggle') {
+    togglePlay();
+  } else if (cmd === 'play') {
+    if (!state.queue.length) startPersonalFM();
+    else { state.consecutiveErrors = 0; audio.play(); }
+  } else if (cmd === 'pause') {
+    audio.pause();
+  } else if (cmd === 'prev') {
+    prevSong();
+  } else if (cmd === 'next') {
+    nextSong(true);
+  }
+};
+
+window.__mediaSeek = function(sec) {
+  if (isFinite(sec) && audio.duration && audio.duration > 0) {
+    audio.currentTime = Math.max(0, Math.min(audio.duration, sec));
+    syncNativePlaybackState(!audio.paused);
+  }
+};
 
 async function resolveSongOnServer(song, opts = {}) {
   const payload = Object.assign({}, song, {
@@ -2908,7 +2972,7 @@ async function playIndex(idx, opts = {}) {
   renderAllLists();
   syncNativePlaybackState(opts.autoPlay !== false);
 
-  if ('mediaSession' in navigator) {
+  if ('mediaSession' in navigator && !(window.AndroidBridge && window.AndroidBridge.updateMediaSession)) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: song.name,
       artist: song.artist,
@@ -2922,16 +2986,17 @@ async function playIndex(idx, opts = {}) {
   }
 }
 
-function handleAudioPlaybackError(token) {
+function handleAudioPlaybackError(token, customReason) {
   if (token !== state.playToken) return;
   const cur = state.queue[state.currentIndex];
   if (!cur) return;
   if (!state.retriedCurrent) {
-    toast(`当前源不可播，正在为《${cur.name}》自动换源...`);
+    const tip = customReason ? `${customReason}，自动为《${cur.name}》换源...` : `当前源不可播，正在为《${cur.name}》自动换源...`;
+    toast(tip);
     playIndex(state.currentIndex, { forceFallback: true });
     return;
   }
-  handleTrackFailure(token, cur, '换源后仍不可播');
+  handleTrackFailure(token, cur, customReason || '换源后仍不可播');
 }
 
 function handleTrackFailure(token, song, reason) {
@@ -3180,7 +3245,27 @@ function fmtTime(sec) {
 }
 
 // ==================== AUDIO EVENTS ====================
-audio.addEventListener('playing', () => { state.consecutiveErrors = 0; });
+audio.addEventListener('loadedmetadata', () => {
+  const cur = state.queue[state.currentIndex];
+  // Double insurance: Kuwo expired-status voice prompt is ~6 seconds; reject any non-iTunes clip < 22s!
+  if (cur && cur.source !== 'itunes' && isFinite(audio.duration) && audio.duration > 0 && audio.duration < 22) {
+    const tok = state.playToken;
+    audio.pause();
+    audio.removeAttribute('src');
+    handleAudioPlaybackError(tok, '检测到失效/过期提示音');
+    return;
+  }
+  syncNativePlaybackState(!audio.paused);
+});
+
+audio.addEventListener('seeked', () => {
+  syncNativePlaybackState(!audio.paused);
+});
+
+audio.addEventListener('playing', () => {
+  state.consecutiveErrors = 0;
+  syncNativePlaybackState(true);
+});
 
 audio.addEventListener('play', () => {
   resumeDspIfNeeded();

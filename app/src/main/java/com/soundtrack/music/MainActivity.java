@@ -58,7 +58,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         requestRuntimePermissions();
-        startKeepAliveService("自由音乐", "本地 MusicDL 引擎已就绪", false);
+        registerMediaControlListener();
+        pushMediaStateToService("自由音乐", "本地音源引擎已就绪", "自由音乐", "", false, 0L, 0L);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
@@ -110,7 +111,7 @@ public class MainActivity extends AppCompatActivity {
         splashView.addView(pb, pbLp);
 
         splashStatus = new TextView(this);
-        splashStatus.setText("正在启动自由音乐 v5.0 音频引擎...");
+        splashStatus.setText("正在启动自由音乐 v5.2 音频引擎...");
         splashStatus.setTextSize(14);
         splashStatus.setTextColor(Color.parseColor("#888888"));
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
@@ -128,9 +129,40 @@ public class MainActivity extends AppCompatActivity {
         startPythonServerAndLoad();
     }
 
+    private void registerMediaControlListener() {
+        MusicKeepAliveService.setActionListener(new MusicKeepAliveService.MediaActionListener() {
+            @Override
+            public void onMediaAction(String action) {
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        String safe = action.replaceAll("[^a-z]", "");
+                        webView.evaluateJavascript(
+                                "window.__mediaControl && window.__mediaControl('" + safe + "');",
+                                null
+                        );
+                    }
+                });
+            }
+
+            @Override
+            public void onMediaSeekTo(long positionMs) {
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        double sec = positionMs / 1000.0;
+                        webView.evaluateJavascript(
+                                "window.__mediaSeek && window.__mediaSeek(" + sec + ");",
+                                null
+                        );
+                    }
+                });
+            }
+        });
+    }
+
     @Override
     protected void onDestroy() {
         if (isFinishing()) {
+            MusicKeepAliveService.setActionListener(null);
             try {
                 stopService(new Intent(this, MusicKeepAliveService.class));
             } catch (Exception ignored) {
@@ -155,12 +187,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void startKeepAliveService(String title, String artist, boolean playing) {
+    private void pushMediaStateToService(
+            String title,
+            String artist,
+            String album,
+            String coverUrl,
+            boolean playing,
+            long positionMs,
+            long durationMs
+    ) {
         try {
             Intent intent = new Intent(this, MusicKeepAliveService.class);
-            intent.putExtra(MusicKeepAliveService.EXTRA_TITLE, title);
-            intent.putExtra(MusicKeepAliveService.EXTRA_ARTIST, artist);
+            intent.setAction(MusicKeepAliveService.ACTION_UPDATE);
+            intent.putExtra(MusicKeepAliveService.EXTRA_TITLE, title != null ? title : "自由音乐");
+            intent.putExtra(MusicKeepAliveService.EXTRA_ARTIST, artist != null ? artist : "");
+            intent.putExtra(MusicKeepAliveService.EXTRA_ALBUM, album != null ? album : "自由音乐");
+            intent.putExtra(MusicKeepAliveService.EXTRA_COVER_URL, coverUrl != null ? coverUrl : "");
             intent.putExtra(MusicKeepAliveService.EXTRA_PLAYING, playing);
+            intent.putExtra(MusicKeepAliveService.EXTRA_POSITION, positionMs);
+            intent.putExtra(MusicKeepAliveService.EXTRA_DURATION, durationMs);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent);
             } else {
@@ -301,10 +346,10 @@ public class MainActivity extends AppCompatActivity {
                     out.close();
                     out = null;
 
-                    if (total < 4096) {
+                    if (total < 450000 && !finalName.toLowerCase().endsWith(".m4a")) {
                         resolver.delete(createdUri, null, null);
                         createdUri = null;
-                        throw new RuntimeException("音频文件无效或已被版权拦截");
+                        throw new RuntimeException("音频异常过短（可能为版权提示音），请换源重试");
                     }
 
                     ContentValues done = new ContentValues();
@@ -325,9 +370,9 @@ public class MainActivity extends AppCompatActivity {
                     out.flush();
                     out.close();
                     out = null;
-                    if (total < 4096) {
+                    if (total < 450000 && !finalName.toLowerCase().endsWith(".m4a")) {
                         legacyTarget.delete();
-                        throw new RuntimeException("音频文件无效或已被版权拦截");
+                        throw new RuntimeException("音频异常过短（可能为版权提示音），请换源重试");
                     }
                     MediaScannerConnection.scanFile(MainActivity.this,
                             new String[]{legacyTarget.getAbsolutePath()}, null, null);
@@ -363,15 +408,29 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void updateMediaSession(
+                String title,
+                String artist,
+                String album,
+                String coverUrl,
+                boolean playing,
+                long positionMs,
+                long durationMs
+        ) {
+            new Handler(Looper.getMainLooper()).post(() ->
+                    pushMediaStateToService(title, artist, album, coverUrl, playing, positionMs, durationMs));
+        }
+
+        @JavascriptInterface
         public void updateNotification(String title, String artist) {
             new Handler(Looper.getMainLooper()).post(() ->
-                    startKeepAliveService(title, artist, true));
+                    pushMediaStateToService(title, artist, "自由音乐", "", true, 0L, 0L));
         }
 
         @JavascriptInterface
         public void setPlaybackState(String title, String artist, boolean playing) {
             new Handler(Looper.getMainLooper()).post(() ->
-                    startKeepAliveService(title, artist, playing));
+                    pushMediaStateToService(title, artist, "自由音乐", "", playing, 0L, 0L));
         }
 
         @JavascriptInterface
@@ -379,8 +438,8 @@ public class MainActivity extends AppCompatActivity {
             new Handler(Looper.getMainLooper()).post(() -> {
                 Window window = getWindow();
                 if (dark) {
-                    window.setStatusBarColor(Color.parseColor("#121212"));
-                    window.setNavigationBarColor(Color.parseColor("#181818"));
+                    window.setStatusBarColor(Color.parseColor("#0D0F12"));
+                    window.setNavigationBarColor(Color.parseColor("#12151B"));
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         View decor = window.getDecorView();
                         decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
