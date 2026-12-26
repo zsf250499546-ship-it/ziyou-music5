@@ -24,6 +24,27 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Unpack ZiyouMusic v5.4 zip cleanly
+        run: |
+          python3 - << 'EOF'
+          import glob, os, shutil, zipfile, sys
+          cands = sorted(glob.glob("*v5.4*.zip"))
+          if not cands:
+              print("ERROR: 未找到 ZiyouMusic-v5.4-ProMax.zip，请先上传压缩包到仓库根目录")
+              sys.exit(1)
+          zp = cands[-1]
+          print("Extracting:", zp)
+          if os.path.isdir("app"):
+              shutil.rmtree("app")
+          with zipfile.ZipFile(zp, "r") as zf:
+              for name in zf.namelist():
+                  if name.endswith("/") or name.startswith(".github/"):
+                      continue
+                  if name.startswith("app/") or name in ("build.gradle", "settings.gradle", "gradle.properties"):
+                      zf.extract(name, ".")
+          print("Cleanly unpacked v5.4 project files!")
+          EOF
+
       - name: Fetch latest MusicDL core (pure-Python without desktop C/Rust deps)
         run: |
           mkdir -p /tmp/musicdl_pkg
@@ -40,7 +61,9 @@ jobs:
             mutagen typing-extensions pathvalidate tqdm rich fake-useragent colorama \
             wcwidth aigpy pyaes platformdirs prompt-toolkit tinytag bleach emoji m3u8 \
             filetype puremagic ytmusicapi
-          PYTHONPATH="app/src/main/python" /tmp/verify_venv/bin/python - << 'EOF'
+          PY_DIR="$PWD/app/src/main/python"
+          cd /tmp
+          PYTHONPATH="$PY_DIR" /tmp/verify_venv/bin/python - << 'EOF'
           import server
           info = server._init_musicdl_info()
           print("Verify result:", info)
@@ -59,11 +82,11 @@ jobs:
       - name: Rename APK for easy download
         run: |
           mkdir -p output
-          cp app/build/outputs/apk/debug/app-debug.apk output/ZiyouMusic-v5.2.2-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk output/ZiyouMusic-v5.4-arm64.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZiyouMusic-Android-APK
-          path: output/ZiyouMusic-v5.2.2-arm64.apk
+          path: output/ZiyouMusic-v5.4-arm64.apk
           retention-days: 30
